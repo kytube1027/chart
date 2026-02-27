@@ -1,0 +1,41 @@
+
+/* Base styles */
+body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* Time display styles */
+.time-display {
+    font-size: 0.8rem;
+    color: #9CA3AF;
+    margin-left: 0.5rem;
+}
+/* Chart tooltip styles */
+.lightweight-chart-tooltip {
+    background-color: rgba(23, 25, 32, 0.9);
+    border-radius: 4px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: white;
+    pointer-events: none;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+/* Scrollbar styles */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: #1F2937;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #4B5563;
+    border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #6B7280;
+}

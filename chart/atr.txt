@@ -1,0 +1,89 @@
+//@version=5
+indicator("Bfvg+atr", "BFVG+atr", overlay = true, max_boxes_count = 500, max_lines_count = 500)
+//Settings
+length = 20
+
+upper = ta.highest(length)
+lower = ta.lowest(length)
+mid = math.avg(upper,lower)
+
+n = bar_index
+bull_fvg = low > high[2] and close[1] > high[2]
+bear_fvg = high < low[2] and close[1] < low[2]
+
+var bull_bars = array.new_int(na)
+var bear_bars = array.new_int(na)
+
+//Bullish BFVG
+if low > upper[2] and bull_fvg
+    box.new(n-2, high[2], n, low, na, bgcolor = color.new(color.green, 0))
+
+//Bearish BFVG
+if high < lower[2] and bear_fvg
+    box.new(n-2, low[2], n, high, na, bgcolor = color.new(color.red, 0))
+
+
+//////////atr//////////
+
+nATRPeriod = 21
+nATRMultip = 6.3, minval=0.5, maxval=1000, step=0.1
+
+
+/////////////////////////////////////////////////////////////////////////////////ATR
+
+xATR = ta.atr(nATRPeriod)
+nLoss = nATRMultip * xATR
+xATRTrailingStop = float(na)
+iff_3 = close > nz(xATRTrailingStop[1], 0) ? close - nLoss : close + nLoss
+iff_4 = close < nz(xATRTrailingStop[1], 0) and close[1] < nz(xATRTrailingStop[1], 0) ? math.min(nz(xATRTrailingStop[1]), close + nLoss) : iff_3
+xATRTrailingStop := close > nz(xATRTrailingStop[1], 0) and close[1] > nz(xATRTrailingStop[1], 0) ? math.max(nz(xATRTrailingStop[1]), close - nLoss) : iff_4
+
+pos = int(na)
+iff_5 = close[1] > nz(xATRTrailingStop[1], 0) and close < nz(xATRTrailingStop[1], 0) ? -1 : nz(pos[1], 0)
+pos := close[1] < nz(xATRTrailingStop[1], 0) and close > nz(xATRTrailingStop[1], 0) ? 1 : iff_5
+
+color_1 = pos == -1 ? color.red : pos == 1 ? color.lime : color.blue
+//patr=plot(xATRTrailingStop, color=color, linewidth=2, title="ATR Trailing Stop", transp=0)
+
+// Deternine if we are currently LONG
+isLong = false
+isLong := nz(isLong[1], false)
+
+// Determine if we are currently SHORT
+isShort = false
+isShort := nz(isShort[1], false)
+
+//Trading
+// Buy only if the buy signal is triggered and we are not already long
+LONG = not isLong and pos == 1
+
+
+// Sell only if the sell signal is triggered and we are not already short   
+SHORT = not isShort and pos == -1
+
+
+if LONG
+    isLong := true
+    isShort := false
+    isShort
+
+if SHORT
+    isLong := false
+    isShort := true
+    isShort
+
+// Show Break Alerts
+plotshape(SHORT, title='Sell', style=shape.labeldown, location=location.abovebar, size=size.tiny, text='하락', textcolor=color.new(color.white, 0), color=color.new(color.red, 70))
+plotshape(LONG, title='Buy', style=shape.labelup, location=location.belowbar, size=size.tiny, text='상승', textcolor=color.new(color.white, 0), color=color.new(color.green, 70))
+
+// alert
+alertcondition(LONG or SHORT, title='Trend Reversal', message='Trend Reversal')
+
+/////////////////atr//////////////////////
+len2 = 100
+src = close
+out = ta.vwma(src, len2)
+
+avg1 = math.avg(out, xATRTrailingStop)
+plot(avg1, color=color.new(color.yellow, 0), linewidth=2, title='ATR')
+

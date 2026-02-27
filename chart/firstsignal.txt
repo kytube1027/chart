@@ -1,0 +1,843 @@
+//@version=5
+//=================================================================================================================================
+overlay = true  // plot signals on price chart
+indicator(title='crsi+sto', format=format.price, shorttitle='cRSI + sto', overlay=overlay, max_bars_back=300)
+
+//=================================================================================================================================
+//=================================================================================================================================
+// Disables cRSI and VWMA plotting so debug data can be plotted
+// DEBUG = true
+DEBUG = false
+
+//=================================================================================================================================
+//=================================================================================================================================
+// Helper Functions
+//=================================================================================================================================
+//=================================================================================================================================
+// function to convert bool to int
+b2i(bval) =>
+    ival = bval ? 1 : 0
+    ival
+
+// function to look for a price in the lookback that is recently above the current price
+recentAbove(in_1, thresh, lookback) =>
+    found = false
+    for i = 0 to lookback by 1
+        if in_1[i] >= thresh
+            found := true
+            break
+    if found
+        res = true
+        res
+    else
+        res = false
+        res
+
+// is value rising or falling based on history
+isRisingFalling(in_2, lookback) =>
+    cntThresh = math.round(lookback * 0.6)  // majority = greater than 50%
+    cntUp = 0
+    cntDown = 0
+    rising = false
+    falling = false
+    // count up the times it is above or below the current value
+    for i = 1 to lookback by 1
+        if in_2[0] > in_2[i]
+            cntUp += 1
+            cntUp
+        else if in_2[0] < in_2[i]
+            cntDown += 1
+            cntDown
+    // rising
+    if cntUp > cntThresh
+        rising := true
+        rising
+    else
+        rising := false
+        rising
+    // falling
+    if cntDown > cntThresh
+        falling := true
+        falling
+    else
+        falling := false
+        falling
+    // flat
+    flat = not rising and not falling
+    // if flat, then select preivous value for rising and falling
+    if flat
+        rising := rising[1]
+        falling := falling[1]
+        falling
+    // return tuple
+    [rising, falling, flat]
+
+// Do the last several prices form a top
+isTop(price, lookback) =>
+    if lookback == 3
+        // 3 prices back -> 3rd check helps ensure there was a down trend, but can miss some small reversals
+        // up->up->down
+        if price[2] > price[3] and price[1] > price[2] and price[0] < price[1]
+            top = true
+            top
+        else
+            top = false
+            top
+    else
+        // 2 places back
+        // up->down
+        if price[1] > price[2] and price[0] < price[1]
+            top = true
+            top
+        else
+            top = false
+            top
+
+// Do the last several prices form a bottom
+isBottom(price, lookback) =>
+    if lookback == 3
+        // 3 prices back -> 3rd check helps ensure there was a down trend, but can miss some small reversals
+        // down->down->up
+        if price[2] < price[3] and price[1] < price[2] and price[0] > price[1]
+            bottom = true
+            bottom
+        else
+            bottom = false
+            bottom
+    else
+        // 2 prices back
+        // down->up
+        if price[1] < price[2] and price[0] > price[1]
+            bottom = true
+            bottom
+        else
+            bottom = false
+            bottom
+
+// function to filter multiple signals in a row
+filterSignal(signalFlag, lookback) =>
+    signalFlagFilt = signalFlag
+    for i = 1 to lookback by 1
+        signalFlagFilt := signalFlagFilt[0] == true and signalFlagFilt[i] == true ? false : signalFlagFilt
+        signalFlagFilt
+
+
+//=================================================================================================================================
+//=================================================================================================================================
+// Price Movement
+//=================================================================================================================================
+//=================================================================================================================================
+priceRising = close[0] >= close[1] and close[1] >= close[2]
+priceFalling = close[0] <= close[1] and close[1] <= close[2]
+
+
+//=================================================================================================================================
+//=================================================================================================================================
+//                                          Moving Average Convergence Divergence (MACD)
+//=================================================================================================================================
+//=================================================================================================================================
+[macdLine, signalLine, histLine] = ta.macd(close, 12, 26, 9)
+
+// Is the histogram rising or falling
+histLineRising = histLine[0] >= histLine[1] and histLine[1] >= histLine[2]
+histLineFalling = histLine[0] <= histLine[1] and histLine[1] <= histLine[2]
+
+// Did the histogram cross over zero
+histLineCrossNeg2Pos = histLine[0] >= 0.0 and histLine[1] < 0.0
+histLineCrossPos2Neg = histLine[0] <= 0.0 and histLine[1] > 0.0
+
+//================================================================================================================================
+//=================================================================================================================================
+//                                      Cyclic Smoothed Relative Strength Index (cRSI)
+//=================================================================================================================================
+//=================================================================================================================================
+plotCRSI = not overlay and not DEBUG
+
+//src = input(title="cRSI Source", defval=close)
+src = close
+domcycle = input.int(10, minval=5, title='cRSI Dominant Cycle Length (persist after high/low)')  //12
+
+crsi = 0.0
+cyclelen = domcycle / 2
+vibration = 10
+leveling = 10.0
+cyclicmemory = domcycle * 2
+//set min/max ranges?
+
+torque = 2.0 / (vibration + 1)
+phasingLag = (vibration - 1) / 2.0
+
+up = ta.rma(math.max(ta.change(src), 0), cyclelen)
+down = ta.rma(-math.min(ta.change(src), 0), cyclelen)
+rsi = down == 0 ? 100 : up == 0 ? 0 : 100 - 100 / (1 + up / down)
+crsi := torque * (2 * rsi - rsi[phasingLag]) + (1 - torque) * nz(crsi[1])
+
+// there is a bug that can cause the lower bound to be bigger than the upper bound with a value of 999999.0
+// lmax = -999999.0
+// lmin = 999999.0
+lmax = 0.0  // don't konw why, but this fixes the bug
+lmin = 0.0
+for i = 0 to cyclicmemory - 1 by 1
+    if nz(crsi[i], -999999.0) > lmax
+        lmax := nz(crsi[i])
+        lmax
+    else
+        if nz(crsi[i], 999999.0) < lmin
+            lmin := nz(crsi[i])
+            lmin
+
+mstep = (lmax - lmin) / 100
+aperc = leveling / 100
+
+crsiLowband = 0.0
+for steps = 0 to 100 by 1
+    testvalue = lmin + mstep * steps
+    above = 0
+    below = 0
+    for m = 0 to cyclicmemory - 1 by 1
+        below += (crsi[m] < testvalue ? 1 : 0)
+        below
+
+    ratio = below / cyclicmemory
+    if ratio >= aperc
+        crsiLowband := testvalue
+        break
+    else
+        continue
+
+crsiHighband = 0.0
+for steps = 0 to 100 by 1
+    testvalue = lmax - mstep * steps
+    above = 0
+    for m = 0 to cyclicmemory - 1 by 1
+        above += (crsi[m] >= testvalue ? 1 : 0)
+        above
+
+    ratio = above / cyclicmemory
+    if ratio >= aperc
+        crsiHighband := testvalue
+        break
+    else
+        continue
+
+
+//=================================================================================================================================
+//=================================================================================================================================
+//                                                  cRSI moving average
+//=================================================================================================================================
+//=================================================================================================================================
+crsiMaLen = input.int(title='cRSI Moving Average Length', defval=50, minval=0, step=5)
+// crsiSMA = sma(crsi,crsiMaLen)
+// crsiEMA = ema(crsi,crsiMaLen)
+crsiWMA = ta.wma(crsi, crsiMaLen)
+
+//=================================================================================================================================
+//=================================================================================================================================
+//                                                 cRSI Feature Analysis
+//=================================================================================================================================
+//=================================================================================================================================
+// Crossing of upper band
+crsiAboveHighband = crsi >= crsiHighband
+crsiBelowHighband = not crsiAboveHighband
+crsiCrossAboveHighband = crsiAboveHighband[0] and crsiBelowHighband[1] ? true : false
+crsiCrossBelowHighband = crsiBelowHighband[0] and crsiAboveHighband[1] ? true : false
+
+// plot(crsiAboveHighband?2.0:0,color=color.black)
+// plot(crsiBelowHighband?2.25:0,color=color.red)
+// plot(crsiCrossAboveHighband?2.5:0,color=color.green)
+// plot(crsiCrossBelowHighband?2.75:0,color=color.blue)
+
+//----------------------------------------------------------------------------
+// Crossing of lower band
+crsiAboveLowband = crsi >= crsiLowband
+crsiBelowLowband = not crsiAboveLowband
+crsiCrossAboveLowband = crsiAboveLowband[0] and crsiBelowLowband[1] ? true : false
+crsiCrossBelowLowband = crsiBelowLowband[0] and crsiAboveLowband[1] ? true : false
+
+// plot(crsiAboveLowband?1.0:0,color=color.black)
+// plot(crsiBelowLowband?1.25:0,color=color.red)
+// plot(crsiCrossAboveLowband?1.5:0,color=color.green)
+// plot(crsiCrossBelowLowband?1.75:0,color=color.blue)
+
+//-----------------------------------------------------------------------------
+// Crossing of WMA
+crsiAboveWMA = crsi >= crsiWMA
+crsiBelowWMA = not crsiAboveWMA
+crsiCrossAboveWMA = crsiAboveWMA[0] and crsiBelowWMA[1] ? true : false
+crsiCrossBelowWMA = crsiBelowWMA[0] and crsiAboveWMA[1] ? true : false
+
+// plot(crsiAboveWMA?1.0:0,color=color.black)
+// plot(crsiBelowWMA?1.25:0,color=color.red)
+// plot(crsiCrossAboveWMA?1.5:0,color=color.blue)
+// plot(crsiCrossBelowWMA?1.75:0,color=color.maroon)
+
+//-----------------------------------------------------------------------------
+// Crossing of 50 level
+crsiAbove50 = crsi >= 50
+crsiBelow50 = not crsiAbove50
+crsiCrossAbove50 = crsiAbove50[0] and crsiBelow50[1] ? true : false
+crsiCrossBelow50 = crsiBelow50[0] and crsiAbove50[1] ? true : false
+
+//-----------------------------------------------------------------------------
+// CRSI falling or rising
+crsiRising = crsi[0] >= crsi[1]
+crsiFalling = crsi[0] < crsi[1]
+
+// plot(crsiRising?3.0:0,color=color.green)
+// plot(crsiFalling?3.0:0,color=color.red)
+
+
+//-----------------------------------------------------------------------------
+// Compare cRSI to crsiWMA to determine if equity is bullish (motive) or bearish (corrective)
+bull = crsiAboveWMA
+bear = not bull
+bullBearColor = bull ? color.green : color.red
+
+bullStart = bull[0] and bear[1] ? true : false
+bearStart = bear[0] and bull[1] ? true : false
+
+//=================================================================================================================================
+plot(plotCRSI ? crsiWMA : na, 'CRSI WMA', color.new(color.fuchsia, 50), linewidth=1)
+plot(plotCRSI ? crsi : na, 'CRSI', color.new(color.white, 0), linewidth=1)
+
+
+
+
+//=================================================================================================================================
+//=================================================================================================================================
+//                                      Moitve (impulse) and Corrective Waves
+//=================================================================================================================================
+//=================================================================================================================================
+// THIS IS A MAJOR ASSUMPTION TO THIS APPROACH!!!
+motiveWave = bull
+correctiveWave = bear
+
+//  TOP AND BOTTOM ARE DETECTED ONE BAR LATE!!!
+topBottomLookback = input.int(title='cRSI Top/Bottom Detector Lookback (3 is more robust but misses smaller)', defval=2, minval=2, maxval=3, step=1)
+crsiTop = isTop(crsi, topBottomLookback)
+crsiBottom = isBottom(crsi, topBottomLookback)
+
+// Top above high band
+crsiTopAboveHighband = crsiTop and crsiAboveHighband[1]
+waveStrongImpulse = crsiTopAboveHighband
+
+// Top that does not break high band but is above WMA
+crsiTopBelowHighband = crsiTop and crsiBelowHighband[1] and crsi > crsiWMA
+waveWeakImpulse = crsiTopBelowHighband
+
+//-----------------------------------------------------------------------------
+// Determine the ABC, ABCDE, ABCDEFG sequence
+// Note that ABCDEFG is not a true Elliott corrective wave sequence, but for this approach is shows up once in a blue moon
+possibleWaveA = crsiBottom and crsiBelowLowband[1]
+possibleWaveB = crsiTop and crsiBelowWMA[1] or crsiTop and crsiBelow50[1]  // Also catch the tops that are above wma but stay under RSI 50 (rare)
+possibleWaveC = possibleWaveA or crsiBottom and crsiBelowWMA[1]  // sometimes wave C is above the lower band but below the WMA
+
+// Wave AB
+findWaveAB(possibleWaveA, possibleWaveB, correctiveWave) =>
+    isWaveAB = false
+    foundMatch = false
+    // start with Wave B
+    if possibleWaveB
+        // search backwards and look for wave A
+        for i = 1 to 50 by 1
+            // Equity must be in correction else invalidated (below 50 is also ok)
+            if correctiveWave[i]  //or crsiBelow50
+                if possibleWaveA[i]
+                    foundMatch := true
+                    break
+            else
+                //else
+                    // keep looping
+                // motive wave invalidates search
+                foundMatch := false
+                break
+        // Did we match an A and B wave?
+        if foundMatch
+            isWaveAB := true
+            isWaveAB
+        else
+            isWaveAB := false
+            isWaveAB
+    else
+        isWaveAB := false
+        isWaveAB
+
+waveAB = findWaveAB(possibleWaveA, possibleWaveB, correctiveWave)
+
+// Wave ABC
+findWaveABC(possibleWaveC, waveAB, correctiveWave) =>
+    isWaveABC = false
+    foundMatch = false
+    if possibleWaveC
+        // search backwards and look for wave AB
+        for i = 1 to 50 by 1
+            // Equity must be in correction else invalidated
+            if correctiveWave[i]
+                if waveAB[i]
+                    foundMatch := true
+                    break
+            else
+                //else
+                    // keep looping
+                // motive wave invalidates search
+                foundMatch := false
+                break
+        // Did we match a waveAB with C?
+        if foundMatch
+            isWaveABC := true
+            isWaveABC
+        else
+            isWaveABC := false
+            isWaveABC
+    else
+        isWaveABC := false
+        isWaveABC
+
+waveABC = findWaveABC(possibleWaveC, waveAB, correctiveWave)
+
+// Wave ABCD
+findWaveABCD(possibleWaveB, waveABC, correctiveWave) =>
+    isWaveABCD = false
+    foundMatch = false
+    if possibleWaveB
+        // search backwards and look for wave ABC
+        for i = 1 to 50 by 1
+            // Equity must be in correction else invalidated
+            if correctiveWave[i]
+                if waveABC[i]
+                    foundMatch := true
+                    break
+            else
+                //else
+                    // keep looping
+                // motive wave invalidates search
+                foundMatch := false
+                break
+        // Did we match a waveABC with D?
+        if foundMatch
+            isWaveABCD := true
+            isWaveABCD
+        else
+            isWaveABCD := false
+            isWaveABCD
+    else
+        isWaveABCD := false
+        isWaveABCD
+
+waveABCD = findWaveABCD(possibleWaveB, waveABC, correctiveWave)
+
+// Wave ABCDE
+findWaveABCDE(possibleWaveC, waveABCD, correctiveWave) =>
+    isWaveABCDE = false
+    foundMatch = false
+    if possibleWaveC
+        // search backwards and look for another wave ABC in this correction
+        for i = 1 to 50 by 1
+            // Equity must be in correction else invalidated
+            if correctiveWave[i]
+                if waveABCD[i]
+                    foundMatch := true
+                    break
+            else
+                //else
+                    // keep looping
+                // motive wave invalidates search
+                foundMatch := false
+                break
+        // Did we match a waveABC with another waveABC?
+        if foundMatch
+            isWaveABCDE := true
+            isWaveABCDE
+        else
+            isWaveABCDE := false
+            isWaveABCDE
+    else
+        isWaveABCDE := false
+        isWaveABCDE
+
+waveABCDE = findWaveABCDE(possibleWaveC, waveABCD, correctiveWave)
+
+// Wave ABCDEF
+findWaveABCDEF(possibleWaveB, waveABCDE, correctiveWave) =>
+    isWaveABCDEF = false
+    foundMatch = false
+    if possibleWaveB
+        // search backwards and look for another wave ABC in this correction
+        for i = 1 to 50 by 1
+            // Equity must be in correction else invalidated
+            if correctiveWave[i]
+                if waveABCDE[i]
+                    foundMatch := true
+                    break
+            else
+                //else
+                    // keep looping
+                // motive wave invalidates search
+                foundMatch := false
+                break
+        // Did we match a waveABC with another waveABC?
+        if foundMatch
+            isWaveABCDEF := true
+            isWaveABCDEF
+        else
+            isWaveABCDEF := false
+            isWaveABCDEF
+    else
+        isWaveABCDEF := false
+        isWaveABCDEF
+
+waveABCDEF = findWaveABCDEF(possibleWaveB, waveABCDE, correctiveWave)
+
+// Wave ABCDEFG
+findWaveABCDEFG(possibleWaveC, waveABCDEF, correctiveWave) =>
+    isWaveABCDEFG = false
+    foundMatch = false
+    if possibleWaveC
+        // search backwards and look for another wave ABC in this correction
+        for i = 1 to 50 by 1
+            // Equity must be in correction else invalidated
+            if correctiveWave[i]
+                if waveABCDEF[i]
+                    foundMatch := true
+                    break
+            else
+                //else
+                    // keep looping
+                // motive wave invalidates search
+                foundMatch := false
+                break
+        // Did we match a waveABC with another waveABC?
+        if foundMatch
+            isWaveABCDEFG := true
+            isWaveABCDEFG
+        else
+            isWaveABCDEFG := false
+            isWaveABCDEFG
+    else
+        isWaveABCDEFG := false
+        isWaveABCDEFG
+
+waveABCDEFG = findWaveABCDEFG(possibleWaveC, waveABCDEF, correctiveWave)
+
+
+// Determine individual corrective waves
+waveA = possibleWaveA and not waveABC and not waveABCDE
+waveB = waveAB and not waveABCD
+waveC = waveABC
+waveD = waveABCD
+waveE = waveABCDE
+waveF = waveABCDEF
+waveG = waveABCDEFG
+
+//--------------------
+// Impulse waves
+showTriangles     = input.bool(title='Show First Triangle Signals', defval=true)
+showOtherSignals  = input.bool(title='Show Other cRSI Signals (s,w,A,C,B,H)', defval=false)
+
+plotStrong = input(title='Plot Strong Impulse Waves (above upper band)', defval=true)
+plotWeak = input(title='Plot Weak Impulse Waves (below upper band)', defval=true)
+impWaveSz = size.tiny
+strongSig = plotStrong and waveStrongImpulse and crsi[1] > 60
+weakSig   = plotWeak   and waveWeakImpulse   and crsi[1] > 60
+// 기본 s, w 라벨 (별도 토글로 제어)
+plotshape(showOtherSignals and strongSig ? crsi[1] : na, text='s', title='Strong Impulse', style=shape.labeldown, location=location.abovebar, color=color.new(color.navy, 50), offset=0, textcolor=color.new(color.white, 0), size=impWaveSz)
+plotshape(showOtherSignals and weakSig   ? crsi[1] : na, text='w', title='Weak Impulse', style=shape.labeldown, location=location.abovebar, color=color.new(color.purple, 50), offset=0, textcolor=color.new(color.white, 0), size=impWaveSz)
+
+plotWaves = input(title='Plot Corrective Waves (ABC,ABCDE)', defval=true)
+corWaveSz = size.small
+waveASig = plotWaves and waveA and crsi[1] < 40
+waveCSig = plotWaves and waveC and crsi[1] < 40
+// 기본 A, C 라벨 (별도 토글로 제어)
+plotshape(showOtherSignals and waveASig ? crsi[1] : na, text='A', title='Wave A', style=shape.labelup, location=location.belowbar, color=color.new(color.blue, 50), offset=0, textcolor=color.new(color.white, 0), size=corWaveSz)
+plotshape(showOtherSignals and waveCSig ? crsi[1] : na, text='C', title='Wave C', style=shape.labelup, location=location.belowbar, color=color.new(color.green, 50), offset=0, textcolor=color.new(color.white, 0), size=corWaveSz)
+
+
+//=================================================================================================================================
+//=================================================================================================================================
+//                                              Divergence Indicator Using cRSI
+//=================================================================================================================================
+//=================================================================================================================================
+plotBull = input(title='Plot Bullish (cRSI Higher-Low : Price Lower-Low)', defval=true)
+plotHiddenBull = input(title='Plot Hidden Bullish (cRSI Lower-Low : Price Higher-Low)', defval=true)
+plotBear = input(title='Plot Bearish (cRSI Lower-High : Price Higher-High', defval=true)
+plotHiddenBear = input(title='Plot Hidden Bearish (cRSI Higher-High : Price Lower-High)', defval=true)
+
+
+//------------------------------------------------------------------------------
+crsiHighs = waveStrongImpulse or waveWeakImpulse
+crsiLows = possibleWaveA or possibleWaveC
+
+
+//------------------------------------------------------------------------------
+// Regular Bullish --> cRSI makes a Higher-Low, but price makes a Lower-Low
+// Hidden Bullish -->  cRSI makes a Lower-Low, but price makes a Higher-Low
+bullish(crsiLows, crsi, price) =>
+    foundLow = false
+    crsiHigherLow = false
+    priceHigher = false
+    regularBullish = false
+    hiddenBullish = false
+    if crsiLows[0] == true
+        for i = 1 to 50 by 1
+            if crsiLows[i] == true
+                foundLow := true
+                // crsi higher or lower?
+                if crsi[0] > crsi[i]
+                    crsiHigherLow := true
+                    crsiHigherLow
+                else
+                    crsiHigherLow := false
+                    crsiHigherLow
+                // price higher or lower
+                if price[0] > price[i]
+                    priceHigher := true
+                    priceHigher
+                else
+                    priceHigher := false
+                    priceHigher
+                // found low, stop looking
+                break
+            else
+                continue
+        if foundLow
+            // Regular Bullish --> cRSI makes a Higher-Low, but price makes a Lower-Low
+            if crsiHigherLow == true and priceHigher == false
+                regularBullish := true
+                hiddenBullish := false
+                hiddenBullish
+            // Hidden Bullish -->  cRSI makes a Lower-Low, but price makes a Higher-Low
+            else if crsiHigherLow == false and priceHigher == true
+                regularBullish := false
+                hiddenBullish := true
+                hiddenBullish
+            else
+                regularBullish := false
+                hiddenBullish := false
+                hiddenBullish
+        else
+            regularBullish := false
+            hiddenBullish := false
+            hiddenBullish
+    else
+        // this is not a low
+        regularBullish := false
+        hiddenBullish := false
+        hiddenBullish
+    // return tuple
+    [regularBullish, hiddenBullish]
+
+[regularBullish, hiddenBullish] = bullish(crsiLows, crsi, close)
+
+bullDivSig       = plotBull        and regularBullish and crsi[1] < 40
+hiddenBullDivSig = plotHiddenBull  and hiddenBullish  and crsi[1] < 40
+// 기본 불 다이버전스 B, H 라벨 (별도 토글로 제어)
+plotshape(showOtherSignals and bullDivSig      ? crsi[1] - 12 : na, text='B', title='Bull', style=shape.labelup, location=location.belowbar, color=color.new(color.green, 0), offset=0, textcolor=color.new(color.white, 0), size=corWaveSz)
+plotshape(showOtherSignals and hiddenBullDivSig ? crsi[1] - 12 : na, text='H', title='Hidden Bull', style=shape.labelup, location=location.belowbar, color=color.new(color.green, 20), offset=0, textcolor=color.new(color.white, 20), size=corWaveSz)
+
+
+
+
+
+//------------------------------------------------------------------------------
+// Regular Bearish --> cRSI makes a Lower-High, but price makes a Higher-High
+// Hidden Bearish -->  cRSI makes a Higher-High, but price makes a Lower-High
+bearish(crsiHighs, crsi, price) =>
+    foundHigh = false
+    crsiHigherHigh = false
+    priceHigher = false
+    regularBearish = false
+    hiddenBearish = false
+    if crsiHighs[0] == true
+        for i = 1 to 50 by 1
+            if crsiHighs[i] == true
+                foundHigh := true
+                // crsi higher or lower?
+                if crsi[0] > crsi[i]
+                    crsiHigherHigh := true
+                    crsiHigherHigh
+                else
+                    crsiHigherHigh := false
+                    crsiHigherHigh
+                // price higher or lower
+                if price[0] > price[i]
+                    priceHigher := true
+                    priceHigher
+                else
+                    priceHigher := false
+                    priceHigher
+                // found high, stop looking
+                break
+            else
+                continue
+        if foundHigh
+            // Regular Bearish --> cRSI makes a Lower-High, but price makes a Higher-High
+            if crsiHigherHigh == false and priceHigher == true
+                regularBearish := true
+                hiddenBearish := false
+                hiddenBearish
+            // Hidden Bearish -->  cRSI makes a Higher-High, but price makes a Lower-High
+            else if crsiHigherHigh == true and priceHigher == false
+                regularBearish := false
+                hiddenBearish := true
+                hiddenBearish
+            else
+                regularBearish := false
+                hiddenBearish := false
+                hiddenBearish
+        else
+            regularBearish := false
+            hiddenBearish := false
+            hiddenBearish
+    else
+        // this is not a low
+        regularBearish := false
+        hiddenBearish := false
+        hiddenBearish
+    // return tuple
+    [regularBearish, hiddenBearish]
+
+[regularBearish, hiddenBearish] = bearish(crsiHighs, crsi, close)
+
+bearDivSig       = plotBear       and regularBearish and crsi[1] > 60
+hiddenBearDivSig = plotHiddenBear and hiddenBearish  and crsi[1] > 60
+// 기본 베어 다이버전스 B, H 라벨 (별도 토글로 제어)
+plotshape(showOtherSignals and bearDivSig      ? crsi[1] + 10 : na, text='B', title='Bear', style=shape.labeldown, location=location.abovebar, color=color.new(color.red, 70), offset=0, textcolor=color.new(color.white, 0), size=corWaveSz)
+plotshape(showOtherSignals and hiddenBearDivSig ? crsi[1] + 10 : na, text='H', title='Hidden Bear', style=shape.labeldown, location=location.abovebar, color=color.new(color.red, 70), offset=0, textcolor=color.new(color.white, 20), size=corWaveSz)
+
+
+
+smoothK = input.int(14, minval=1)
+smoothD = input.int(3, minval=1)
+k = ta.sma(ta.stoch(close, high, low, smoothK), 3)
+d = ta.sma(k, smoothD)
+// Stochastic lines and levels hidden when overlaying on price
+// plot(k, color=color.new(color.red, 0))
+// plot(d, color=color.new(color.yellow, 0))
+// h0 = hline(80)
+// h11 = hline(20)
+
+//Settings
+length = 20
+
+upper = ta.highest(length)
+lower = ta.lowest(length)
+mid = math.avg(upper,lower)
+
+n = bar_index
+bull_fvg = low > high[2] and close[1] > high[2]
+bear_fvg = high < low[2] and close[1] < low[2]
+
+var bull_bars = array.new_int(na)
+var bear_bars = array.new_int(na)
+
+//Bullish BFVG
+if low > upper[2] and bull_fvg
+    box.new(n-2, high[2], n, low, na, bgcolor = color.new(color.green, 0))
+
+//Bearish BFVG
+if high < lower[2] and bear_fvg
+    box.new(n-2, low[2], n, high, na, bgcolor = color.new(color.red, 0))
+
+
+//////////atr//////////
+
+nATRPeriod = 21
+nATRMultip = 6.3, minval=0.5, maxval=1000, step=0.1
+
+
+/////////////////////////////////////////////////////////////////////////////////ATR
+
+xATR = ta.atr(nATRPeriod)
+nLoss = nATRMultip * xATR
+xATRTrailingStop = float(na)
+iff_3 = close > nz(xATRTrailingStop[1], 0) ? close - nLoss : close + nLoss
+iff_4 = close < nz(xATRTrailingStop[1], 0) and close[1] < nz(xATRTrailingStop[1], 0) ? math.min(nz(xATRTrailingStop[1]), close + nLoss) : iff_3
+xATRTrailingStop := close > nz(xATRTrailingStop[1], 0) and close[1] > nz(xATRTrailingStop[1], 0) ? math.max(nz(xATRTrailingStop[1]), close - nLoss) : iff_4
+
+pos = int(na)
+iff_5 = close[1] > nz(xATRTrailingStop[1], 0) and close < nz(xATRTrailingStop[1], 0) ? -1 : nz(pos[1], 0)
+pos := close[1] < nz(xATRTrailingStop[1], 0) and close > nz(xATRTrailingStop[1], 0) ? 1 : iff_5
+
+color_1 = pos == -1 ? color.red : pos == 1 ? color.lime : color.blue
+//patr=plot(xATRTrailingStop, color=color, linewidth=2, title="ATR Trailing Stop", transp=0)
+
+// Deternine if we are currently LONG
+isLong = false
+isLong := nz(isLong[1], false)
+
+// Determine if we are currently SHORT
+isShort = false
+isShort := nz(isShort[1], false)
+
+//Trading
+// Buy only if the buy signal is triggered and we are not already long
+LONG = not isLong and pos == 1
+
+
+// Sell only if the sell signal is triggered and we are not already short   
+SHORT = not isShort and pos == -1
+
+
+if LONG
+    isLong := true
+    isShort := false
+    isShort
+
+if SHORT
+    isLong := false
+    isShort := true
+    isShort
+
+// Show Break Alerts
+plotshape(SHORT, title='Sell', style=shape.labeldown, location=location.abovebar, size=size.tiny, text='하락', textcolor=color.new(color.white, 0), color=color.new(color.red, 70))
+plotshape(LONG, title='Buy', style=shape.labelup, location=location.belowbar, size=size.tiny, text='상승', textcolor=color.new(color.white, 0), color=color.new(color.green, 70))
+
+// 첫 시그널 탐지용 플래그 (하락 이후 첫 베어 / 상승 이후 첫 불)
+bearAny = strongSig or weakSig or bearDivSig or hiddenBearDivSig
+bullAny = waveASig or waveCSig or bullDivSig or hiddenBullDivSig
+
+// 상태 변수 선언 (세션 전체에서 유지)
+var bool afterShort = false
+var bool afterLong  = false
+var bool seenFirstBear = false
+var bool seenFirstBull = false
+
+// 추세 전환 시 상태 초기화
+if SHORT
+    afterShort := true
+    afterLong  := false
+    seenFirstBear := false
+if LONG
+    afterLong  := true
+    afterShort := false
+    seenFirstBull := false
+
+// 이번 캔들에서만 유효한 "첫 시그널" 플래그
+firstBearBar = afterShort and bearAny and not seenFirstBear
+firstBullBar = afterLong  and bullAny and not seenFirstBull
+
+// 첫 시그널이 발생한 후에는 다시 나오지 않도록 상태 업데이트
+if firstBearBar
+    seenFirstBear := true
+    afterShort    := false
+if firstBullBar
+    seenFirstBull := true
+    afterLong     := false
+
+// 캔들 표시 (해당 바에서 한 번만)
+// 삼각형은 "Show First Triangle Signals" 버튼으로 온/오프
+plotshape(showTriangles and firstBearBar, title='First Bear After Sell', style=shape.triangledown, location=location.abovebar, size=size.small, color=color.new(color.orange, 0))
+plotshape(showTriangles and firstBullBar, title='First Bull After Buy', style=shape.triangleup, location=location.belowbar, size=size.small, color=color.new(color.aqua, 0))
+
+// alert
+alertcondition(LONG or SHORT, title='Trend Reversal', message='Trend Reversal')
+alertcondition(firstBearBar or firstBullBar, title='First', message='First')
+
+/////////////////atr//////////////////////
+len2 = 100
+src3 = close
+out = ta.vwma(src3, len2)
+
+avg1 = math.avg(out, xATRTrailingStop)
+plot(avg1, color=color.new(color.yellow, 0), linewidth=2, title='ATR')
+

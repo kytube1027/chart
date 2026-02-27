@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EtherEyes - ETH/USD Perpetual Chart</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@3.8.0/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
+    <script src="https://unpkg.com/feather-icons"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: {
+                            500: '#5c6bc0',
+                            600: '#4a56b0'
+                        },
+                        secondary: {
+                            500: '#26a69a',
+                            600: '#1e887e'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+    <custom-navbar></custom-navbar>
+    
+    <main class="container mx-auto px-4 py-8">
+        <div class="flex flex-col lg:flex-row gap-6">
+            <!-- Chart Container -->
+            <div class="flex-1">
+                <div class="bg-gray-800 rounded-lg shadow-lg overflow-hidden">
+                    <div class="px-6 py-4 border-b border-gray-700 flex justify-between items-center">
+                        <div>
+                            <h2 class="text-xl font-bold">ETH/USD Perpetual</h2>
+                            <div class="flex items-center gap-4 mt-2 text-sm">
+                                <span id="open-price">Open: -</span>
+                                <span id="high-price">High: -</span>
+                                <span id="low-price">Low: -</span>
+                                <span id="close-price">Close: -</span>
+                                <span class="text-green-400" id="price-change">%: -</span>
+                                <span id="volume">1m Vol: -</span>
+                                <span class="time-display" id="current-time"></span>
+                            </div>
+</div>
+                        <div class="flex gap-2">
+                            <button class="interval-btn bg-primary-500 hover:bg-primary-600 px-3 py-1 rounded text-sm" data-interval="1m">1m</button>
+                            <button class="interval-btn bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-sm" data-interval="5m">5m</button>
+                            <button class="interval-btn bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-sm" data-interval="15m">15m</button>
+                            <button class="interval-btn bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-sm" data-interval="1h">1h</button>
+                            <button class="interval-btn bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-sm" data-interval="4h">4h</button>
+                            <button class="interval-btn bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-sm" data-interval="1d">1d</button>
+</div>
+                    </div>
+                    <div id="chart-container" class="h-96 w-full"></div>
+                    <div class="px-6 py-4 border-t border-gray-700 flex justify-end gap-2">
+                        <button class="p-2 hover:bg-gray-700 rounded">
+                            <i data-feather="maximize"></i>
+                        </button>
+                        <button id="settings-btn" class="p-2 hover:bg-gray-700 rounded">
+                            <i data-feather="settings"></i>
+                        </button>
+                    </div>
+</div>
+
+</div>
+
+</div>
+    </main>
+    
+    <!-- Discord Webhook 설정 모달 -->
+    <div id="settings-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50">
+        <div class="bg-gray-800 rounded-lg shadow-xl p-6 w-full max-w-md">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold">Discord 웹훅 설정</h3>
+                <button id="close-modal" class="text-gray-400 hover:text-white">
+                    <i data-feather="x"></i>
+                </button>
+            </div>
+            <div class="mb-4">
+                <label class="block text-sm font-medium mb-2">웹훅 URL</label>
+                <input 
+                    type="text" 
+                    id="webhook-url-input" 
+                    placeholder="https://discord.com/api/webhooks/..." 
+                    class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-primary-500"
+                />
+                <p class="text-xs text-gray-400 mt-2">
+                    Discord 채널에서 웹훅을 생성하고 URL을 입력하세요.
+                </p>
+            </div>
+            <div class="flex gap-2">
+                <button 
+                    id="save-webhook-btn" 
+                    class="flex-1 bg-primary-500 hover:bg-primary-600 px-4 py-2 rounded font-medium"
+                >
+                    저장
+                </button>
+                <button 
+                    id="test-webhook-btn" 
+                    class="flex-1 bg-secondary-500 hover:bg-secondary-600 px-4 py-2 rounded font-medium"
+                >
+                    테스트
+                </button>
+            </div>
+            <div id="webhook-status" class="mt-4 text-sm"></div>
+        </div>
+    </div>
+    
+    <script src="components/navbar.js"></script>
+    <script src="script.js"></script>
+    <script>feather.replace();</script>
+<script src="https://huggingface.co/deepsite/deepsite-badge.js"></script>
+</body>
+</html>
